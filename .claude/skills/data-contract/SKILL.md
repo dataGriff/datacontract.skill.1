@@ -1,249 +1,73 @@
 ---
 name: data-contract
-description: Create, validate, test, and manage data contracts using the Open Data Contract Specification (ODCS) and the datacontract CLI. Use when working with data contracts, ODCS specifications, data quality rules, or when the user mentions datacontract CLI or data contract workflows.
+description: Create, validate, test, and manage data contracts using the Open Data Contract Standard (ODCS) and the datacontract CLI. Use whenever the user works with data contracts, contract YAML files, data quality rules, schema definitions for data products, SLAs for datasets, or mentions ODCS, the datacontract CLI, linting/testing contracts, or the contract catalog — even if they don't say "data contract" explicitly (e.g. "add a field to the cheese inventory", "check this contract is valid").
 ---
 
 # Data Contract Management
 
 ## Overview
-This skill helps you work with data contracts following the Open Data Contract Specification (ODCS). You can execute the datacontract CLI directly to create, lint, test, and export data contracts.
 
-## When to Use This Skill
-- Creating new data contracts
-- Validating contracts against ODCS specification
-- Testing data quality rules
-- Generating platform-specific artifacts (dbt, SQL, etc.)
-- Working with data contract YAML files
-- Discussing data quality patterns and SLAs
+Data contracts in this repository follow the [Open Data Contract Standard (ODCS)](https://bitol-io.github.io/open-data-contract-standard/latest/) — the Linux Foundation (Bitol) standard: `apiVersion: v3.1.0`, `kind: DataContract`. They are managed with the [datacontract CLI](https://cli.datacontract.com), which authors ODCS natively (`datacontract init` generates an ODCS document). The older Data Contract Specification (`dataContractSpecification: x.y.z`) is a legacy format the CLI can still read and convert (`datacontract export dcs` / `datacontract import dcs`); author new contracts in ODCS.
 
-## Available CLI Commands
+Before writing or editing a contract's structure, read `references/specification.md`. Before writing quality rules, read `references/quality-checks.md`.
 
-### Core Commands
-- `datacontract init [--template PLATFORM]` - Initialize a new data contract
-- `datacontract lint {description}-CONTRACT.yaml` - Validate against ODCS spec
-- `datacontract test {description}-CONTRACT.yaml` - Run data quality tests
-- `datacontract export {description}-CONTRACT.yaml --format FORMAT` - Export to other formats
-- `datacontract lint {description}-CONTRACT.yaml` - Check for best practices
-- `datacontract breaking {description}-CONTRACT.yaml CONTRACT_v2.yaml` - Check for breaking changes
+## Repository Conventions
 
-### Supported Platforms
-Templates available: snowflake, bigquery, redshift, databricks, postgres, s3, local
+- Contracts live at the repository root, named `<subject>-contract.yaml` (e.g. `cheese-inventory-contract.yaml`).
+- Every push to `main` publishes an HTML catalog of all `*.yaml` contracts to GitHub Pages, so a contract merged to `main` is immediately public to its consumers — lint before committing.
+- When adding a contract, also add it to the "Data Contracts" section of `README.md` (file link, description, schema/properties summary, quality checks) so the catalog and README stay in sync.
+- Use an existing contract in this repo as the starting template — it is already aligned with the ODCS version and conventions used here.
 
-### Export Formats
-Available formats: dbt, dbt-sources, dbt-staging-sql, odcs, jsonschema, sql, sqlalchemy, avro, protobuf, great-expectations, terraform, rdf
+## CLI Commands
 
-## Workflow Patterns
+Install/upgrade with `pip install --upgrade datacontract-cli`. In CLI v1.x, `export` and `import` take the format as a **subcommand** (`datacontract export sql <file>`), not the old `--format` flag, and the old `breaking` command is gone — `changelog` reports breaking and non-breaking changes.
 
-### Creating a New Data Contract
+- `datacontract init <file>.yaml` — create a starter ODCS contract (commented template)
+- `datacontract lint <file>.yaml` — validate structure against the ODCS schema
+- `datacontract test <file>.yaml` — run schema and quality checks against real data on the configured servers (credentials via environment variables or `datacontract-config.yaml`)
+- `datacontract ci <file>.yaml` — like `test`, but emits GitHub Actions annotations and a step summary; use in pipelines
+- `datacontract changelog <old>.yaml <new>.yaml` — changes between two versions, flagging breaking ones
+- `datacontract export <format> <file>.yaml` — generate artifacts; formats include `sql` (`--dialect snowflake|postgres|...`), `dbt-models`, `dbt-sources`, `dbt-staging-sql`, `jsonschema`, `avro`, `protobuf`, `sodacl`, `great-expectations`, `pydantic-model`, `sqlalchemy`, `html`, `markdown`, `mermaid`, `excel`, `dcs`
+- `datacontract import <format> <file>` — create a contract from an existing source (`sql`, `avro`, `dbt`, `jsonschema`, `excel`, `dcs`, ...)
+- `datacontract catalog --files "*.yaml" --output docs/` — generate the HTML catalog (what the CI workflow runs)
 
-**Step 1: Gather Requirements**
-Ask the user for:
-- Data platform (Snowflake, BigQuery, Databricks, etc.)
-- Schema details:
-  - Database/dataset name
-  - Table/model name
-  - Column names, types, and descriptions
-- Quality requirements:
-  - Freshness expectations (how often data updates)
-  - Completeness rules (which fields must not be null)
-  - Uniqueness constraints (primary keys, unique fields)
-  - Validity rules (patterns, ranges, allowed values)
-- SLAs and policies:
-  - Availability commitments
-  - Retention policies
-  - Access/privacy considerations
+## Workflows
 
-**Step 2: Initialize Contract**
-```bash
-datacontract init --template <platform>
-```
-This creates a basic contract template for the specified platform.
+### Creating a New Contract
 
-**Step 3: Customize the Contract**
-Edit the generated YAML to include:
-- Specific schema details
-- Column definitions with types and descriptions
-- Quality rules based on requirements
-- SLA specifications
+1. **Gather requirements** — ask the user rather than guessing:
+   - Platform and location (Snowflake account/database/schema, BigQuery dataset, etc.)
+   - Schema objects and properties (names, logical/physical types, descriptions, which are required/unique/primary keys)
+   - Quality expectations (freshness, completeness, uniqueness, validity)
+   - Description, team, and service levels (usage, limitations, retention, availability, refresh schedule)
+2. **Draft the contract** — copy an existing contract from this repo and adapt it, or start from `datacontract init`. Follow the structure in `references/specification.md`.
+3. **Lint** — `datacontract lint <file>.yaml`. Always lint after creation and after every edit; the catalog publishes from `main`, so broken contracts become visibly broken pages.
+4. **Iterate on errors** — see "Handling Lint Errors" below.
+5. **Update `README.md`** with the new contract's entry.
 
-**Step 4: Lint**
-```bash
-datacontract lint {description}-contract.yaml
-```
-Always validate after creation or any modifications.
+### Handling Lint Errors
 
-**Step 5: Iterate Based on Validation**
-If validation fails:
-- Parse error messages carefully
-- Fix structural issues first (missing required fields, incorrect format)
-- Then address semantic issues (invalid values, incorrect references)
-- Re-validate after each fix
-- Maximum 3 iteration cycles before asking user for guidance
+Fix structural errors before semantic ones — a missing required section can cascade into misleading downstream errors. Fix one category at a time and re-lint after each fix so you can tell which change helped. Watch types closely: some ODCS fields differ from older conventions (e.g. `exclusiveMinimum` is a number, not a boolean). Explain each fix to the user. If errors persist after ~3 rounds, stop and ask the user for guidance instead of thrashing.
 
-### Validation Error Handling
+### Evolving an Existing Contract
 
-When validation fails, follow this pattern:
-1. **Read the error output** - Identify specific issues (missing fields, type mismatches, invalid values)
-2. **Prioritize fixes**:
-   - Required ODCS fields first (dataset, schema, columns)
-   - Format/structure issues
-   - Type and value constraints
-3. **Fix one category at a time** - Don't try to fix everything at once
-4. **Validate after each fix** - Ensures you're making progress
-5. **Explain what you fixed** - Help the user understand the changes
+Changing a published contract can break consumers. Before bumping a contract's `version`:
 
-### Testing Data Quality
+1. Run `datacontract changelog <old>.yaml <new>.yaml` against the previous version (from git history if needed: `git show main:<file> > /tmp/old.yaml`).
+2. If there are breaking changes (removed/renamed properties, narrowed types, tightened constraints), flag them to the user and bump the **major** version; additive changes bump the minor version.
+3. Honor the contract's notice period custom property (e.g. `noticePeriod: P30D`) — breaking changes need advance notice to consumers.
+4. Manage lifecycle with `status`: `draft` → `active` → `deprecated` → `retired`.
 
-```bash
-datacontract test {description}-contract.yaml
-```
+### Testing Against Real Data
 
-Tests validate that actual data meets the quality rules defined in the contract. This requires:
-- Access to the data platform
-- Appropriate connection credentials
-- Data actually existing at the specified location
+`datacontract test <file>.yaml` checks the actual data platform against the schema (types, required, unique, primary keys, `logicalTypeOptions` ranges), the `quality` rules, and freshness/retention `slaProperties`. It requires connectivity and credentials, so expect it to fail in environments without platform access — that is an environment limitation, not a contract error. When tests fail on real data, help the user decide whether the *contract* is too strict or the *data* is genuinely bad; both are valid outcomes. Use `datacontract ci` for the same checks inside GitHub Actions.
 
-If tests fail, help the user understand:
-- Which quality rules failed
-- Whether the contract needs adjustment or the data needs fixing
+### Exporting Artifacts
 
-## ODCS Structure Essentials
+Use `datacontract export <format>` to generate downstream artifacts instead of hand-writing them, so they stay consistent with the contract: `sql --dialect <dialect>` for DDL, `dbt-models`/`dbt-sources` for dbt projects, `great-expectations`/`sodacl` for validation suites, `dcs` only when a consumer still needs the legacy Data Contract Specification format.
 
-### Required Top-Level Fields
-Every data contract must include:
-- `dataContractSpecification` - Version of ODCS (e.g., "0.9.3")
-- `id` - Unique identifier for the contract
-- `info` - Metadata (title, version, description, owner, contact)
-- `servers` - Data platform connection details
-- `schema` - The data model definition
+## Working Style
 
-### Schema Definition
-The schema section defines your data model:
-```yaml
-schema:
-  type: dbt | table | view | ...
-  specification: dbt | bigquery | snowflake | ...
-  <table_name>:
-    type: table
-    columns:
-      <column_name>:
-        type: <data_type>
-        required: true|false
-        description: "..."
-        unique: true|false
-        primary: true|false
-```
-
-### Quality Rules
-Define quality expectations:
-```yaml
-quality:
-  type: SodaCL | great-expectations | ...
-  specification:
-    checks for <table_name>:
-      - freshness(<column>) < 24h
-      - missing_count(<column>) = 0
-      - duplicate_count(<column>) = 0
-      - values in (<column>) must be in [list]
-```
-
-## Common Quality Patterns
-
-### Freshness
-How recently data was updated:
-- `freshness(updated_at) < 1h` - Data updated within last hour
-- `freshness(load_date) < 1d` - Daily updates
-
-### Completeness
-Ensuring required data exists:
-- `missing_count(customer_id) = 0` - No nulls in required field
-- `missing_percent(email) < 5%` - Allow some missing values
-
-### Uniqueness
-Preventing duplicates:
-- `duplicate_count(order_id) = 0` - Primary keys must be unique
-- `duplicate_count(user_id, timestamp) = 0` - Composite uniqueness
-
-### Validity
-Data meets expected patterns:
-- `values in (status) must be in ['pending', 'completed', 'cancelled']`
-- `invalid_percent(email) < 1%` - Email format validation
-- `min(price) >= 0` - Range constraints
-- `max_length(postal_code) = 5` - Length constraints
-
-## Best Practices
-
-### Contract Creation
-1. Start with required ODCS fields to ensure valid structure
-2. Use platform-appropriate data types (Snowflake: VARCHAR, BigQuery: STRING, etc.)
-3. Include clear descriptions for all columns - aids documentation
-4. Mark primary keys and required fields explicitly
-5. Consider downstream dependencies when defining schema
-
-### Quality Rules
-1. Add quality rules incrementally - start with critical rules
-2. Be realistic with thresholds - 100% quality isn't always achievable
-3. Match rules to business requirements, not technical ideals
-4. Test rules on actual data before finalizing
-5. Document why specific thresholds were chosen
-
-### Validation Workflow
-1. Validate early and often
-2. Fix structural issues before semantic ones
-3. Keep validation output for reference
-4. Re-validate after any change
-5. Use lint command for additional best practice checks
-
-### Platform-Specific Considerations
-- **Snowflake**: Use fully qualified names (database.schema.table)
-- **BigQuery**: Use dataset.table naming
-- **Databricks**: Consider Unity Catalog structure
-- **S3**: Include bucket and path information
-- **Local**: Specify file paths clearly
-
-## Exporting Contracts
-
-Generate platform-specific artifacts:
-```bash
-datacontract export {description}-contract.yaml --format dbt
-datacontract export {description}-contract.yaml --format sql
-datacontract export {description}-contract.yaml --format great-expectations
-```
-
-Common use cases:
-- **dbt**: Generate dbt model YAML and staging SQL
-- **sql**: Create DDL statements for database setup
-- **great-expectations**: Generate expectations for data validation
-- **terraform**: Infrastructure as code for data resources
-
-## Tips for Effective Use
-
-1. **Be conversational** - Ask clarifying questions rather than guessing requirements
-2. **Show your work** - Explain what commands you're running and why
-3. **Parse errors carefully** - CLI output can be verbose; extract key issues
-4. **Iterate transparently** - Show validation results and explain fixes
-5. **Suggest improvements** - Recommend quality rules based on data types
-6. **Reference documentation** - When unsure, mention you can look up ODCS spec details
-
-## Example Interaction Flow
-
-User: "Create a data contract for our customer orders table in Snowflake"
-
-You should:
-1. Ask about schema (columns, types), quality needs, and SLAs
-2. Run: `datacontract init --template snowflake`
-3. Explain the generated structure
-4. Customize based on user's answers
-5. Run: `datacontract lint {description}-contract.yaml`
-6. If errors, fix and re-validate
-7. Suggest quality rules based on the schema
-8. Offer to test or export as needed
-
-## Resources
-
-When you need more details:
-- ODCS Specification: https://datacontract.com
-- CLI Documentation: https://cli.datacontract.com
-- Example contracts in the datacontract repository
-
-Remember: The datacontract CLI is your primary tool. Execute commands directly, parse output carefully, and guide the user through the process with clear explanations.
+- Show which command you're running and why; summarize verbose CLI output down to the actionable issues.
+- Suggest quality rules proactively based on property types (see `references/quality-checks.md`) — e.g. a primary key implies a `duplicateValues` check, a timestamp implies a freshness SLA.
+- When unsure about a spec detail, check `references/specification.md` first, then the official docs at https://bitol-io.github.io/open-data-contract-standard/latest/ and https://cli.datacontract.com rather than guessing.
