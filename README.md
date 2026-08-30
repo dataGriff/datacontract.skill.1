@@ -1,6 +1,6 @@
 # Data Contract Repository
 
-This repository contains data contracts following the [Open Data Contract Specification (ODCS)](https://datacontract.com).
+This repository contains data contracts following the [Open Data Contract Standard (ODCS)](https://bitol-io.github.io/open-data-contract-standard/latest/) `v3.1.0`, managed with the [datacontract CLI](https://cli.datacontract.com).
 
 ## 📊 View the Catalog
 
@@ -59,17 +59,22 @@ datacontract lint datacontract.yaml
 ### Export to other formats
 ```bash
 # Generate SQL DDL
-datacontract export datacontract.yaml --format sql
+datacontract export sql datacontract.yaml --dialect snowflake
 
 # Generate dbt models
-datacontract export datacontract.yaml --format dbt
+datacontract export dbt-models datacontract.yaml
 
 # Generate Great Expectations suite
-datacontract export datacontract.yaml --format great-expectations
+datacontract export great-expectations datacontract.yaml
+```
+
+### Check for breaking changes
+```bash
+datacontract changelog old-contract.yaml new-contract.yaml
 ```
 
 ## 📚 Learn More
 
 - [Data Contract CLI Documentation](https://cli.datacontract.com)
-- [ODCS Specification](https://datacontract.com)
+- [Open Data Contract Standard (ODCS)](https://bitol-io.github.io/open-data-contract-standard/latest/)
 - [Data Contract Examples](https://github.com/datacontract/datacontract-cli/tree/main/examples)

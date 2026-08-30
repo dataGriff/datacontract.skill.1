@@ -1,111 +1,116 @@
-# Data Contract Specification Structure
+# ODCS v3.1 Structure
 
-This is the structure used by the contracts in this repository (`dataContractSpecification: 1.2.1`). It is the datacontract.com Data Contract Specification — not ODCS, which is a separate format with `apiVersion`/`kind` top-level keys that the CLI only reads/writes via import/export.
+The Open Data Contract Standard (ODCS) is the Linux Foundation (Bitol) standard used by the contracts in this repository: `apiVersion: v3.1.0`, `kind: DataContract`. The datacontract CLI validates against this schema (`datacontract lint`). The legacy Data Contract Specification (`dataContractSpecification: x.y.z`, `models:`/`fields:`) is a different format — convert it with `datacontract import dcs` / `export dcs` rather than mixing the two.
 
 ## Top-Level Sections
 
 | Section | Required | Purpose |
 |---|---|---|
-| `dataContractSpecification` | yes | Spec version, e.g. `1.2.1` |
+| `apiVersion` | yes | ODCS version, e.g. `v3.1.0` |
+| `kind` | yes | Always `DataContract` |
 | `id` | yes | Unique contract identifier, e.g. `cheese-inventory-contract` |
-| `info` | yes | Title, version, description, owner, contact |
-| `servers` | no | Where the data physically lives, per environment |
-| `terms` | no | Usage terms, limitations, billing, notice period |
-| `models` | no | The schema: tables/views and their fields |
-| `definitions` | no | Reusable field definitions |
-| `examples` | no | Sample data |
-| `quality` | no | Quality checks (e.g. SodaCL) |
-| `servicelevels` | no | Availability, retention, freshness, frequency, support |
+| `name` | no | Human-readable contract name |
+| `version` | yes | Version of this contract (semver; major bump on breaking change) |
+| `status` | yes | Lifecycle: `draft`, `active`, `deprecated`, `retired` |
+| `description` | no | `purpose`, `usage`, `limitations` + customProperties |
+| `domain`, `dataProduct`, `tenant` | no | Data-mesh placement metadata |
+| `servers` | no | Where the data physically lives (a list, one entry per environment) |
+| `schema` | no | The data model: schema objects (tables) and their properties (columns) |
+| `team` | no | Owning team and members |
+| `roles` | no | IAM roles for access |
+| `slaProperties` | no | Service levels: freshness, retention, availability, frequency, support |
+| `support` | no | Support channels (list of channel/url) |
+| `price` | no | Cost model |
+| `tags`, `customProperties` | no | Free-form metadata |
 
 ## Annotated Example
 
 ```yaml
-dataContractSpecification: 1.2.1
-id: cheese-inventory-contract          # unique, kebab-case, matches filename
-info:
-  title: Cheese Inventory Data Contract
-  version: 1.0.0                       # semver; major bump on breaking change
-  description: What this data is and what it's for
-  owner: Inventory Management Team     # the accountable team
-  contact:
-    name: Data Team
-    email: data-team@company.com
+apiVersion: v3.1.0
+kind: DataContract
+id: cheese-inventory-contract        # unique, kebab-case, matches filename
+name: Cheese Inventory Data Contract
+version: 1.0.0                       # contract version; major bump on breaking change
+status: active                       # draft | active | deprecated | retired
+
+description:
+  purpose: What this data is for
+  usage: What consumers may do with it
+  limitations: What they may not do
+  customProperties:
+  - property: noticePeriod
+    value: P30D                      # ISO 8601 duration for breaking-change notice
 
 servers:
-  production:                          # key = environment name
-    type: snowflake                    # snowflake | bigquery | redshift | databricks | postgres | s3 | kafka | local | ...
-    account: my-account                # server fields vary by type:
-    database: INVENTORY_DB             #   bigquery: project, dataset
-    schema: CHEESE                     #   s3: location (s3://bucket/path)
-                                       #   postgres: host, port, database, schema
+- server: production                 # environment name
+  type: snowflake                    # snowflake | bigquery | redshift | databricks | postgres | s3 | kafka | local | ...
+  account: my-account                # server fields vary by type:
+  database: INVENTORY_DB             #   bigquery: project, dataset
+  schema: CHEESE                     #   s3: location (s3://bucket/path)
+                                     #   postgres: host, port, database, schema
 
-terms:
-  usage: What consumers may do with the data
-  limitations: What they may not do
-  billing: Cost model, if any
-  noticePeriod: P30D                   # ISO 8601 duration for breaking-change notice
+schema:
+- name: cheese_inventory             # a schema object = table/view
+  physicalType: table
+  description: What this object contains
+  properties:
+  - name: cheese_id                  # a property = column
+    logicalType: string              # string | date | timestamp | time | number | integer | object | array | boolean
+    physicalType: varchar            # the platform-native type
+    description: Always describe every property — the catalog renders these
+    required: true                   # not-null
+    unique: true
+    primaryKey: true
+    primaryKeyPosition: 1            # 1-based; set on every primary key column
+    quality:                         # property-level checks — see quality-checks.md
+    - metric: nullValues
+      mustBe: 0
+      dimension: completeness
+  - name: quantity_in_stock
+    logicalType: integer
+    physicalType: integer
+    required: true
+    examples:                        # a list (the legacy spec's singular `example` is not valid here)
+    - 150
+    logicalTypeOptions:              # range/format constraints; enforced by datacontract test
+      minimum: 0                     # exclusiveMinimum/exclusiveMaximum are NUMBERS, not booleans
+  - name: rescue_id                  # foreign keys: relationships on the property
+    logicalType: string
+    physicalType: varchar
+    required: true
+    relationships:
+    - type: foreignKey
+      to: rescues.rescue_id          # schemaObject.property
 
-models:
-  cheese_inventory:                    # key = table/view name
-    description: What this model contains
-    type: table                        # table | view | object
-    fields:
-      cheese_id:                       # key = field name
-        type: varchar
-        description: Always describe every field — the catalog renders these
-        required: true                 # not-null
-        unique: true
-        primary: true                  # primary key
-      quantity_in_stock:
-        type: integer
-        required: true
-        example: 150                   # concrete example values aid consumers
-      rescue_id:                       # foreign keys: reference the other model
-        type: varchar
-        required: true
-        references: rescues.rescue_id  # model.field
+team:
+  name: Inventory Management Team
+  customProperties:
+  - property: contactEmail
+    value: data-team@company.com
 
-quality:                               # see references/quality-checks.md
-  type: SodaCL
-  specification:
-    checks for cheese_inventory:
-      - missing_count(cheese_id) = 0
-
-servicelevels:
-  availability:
-    description: Human-readable commitment
-    percentage: 99.9%
-  retention:
-    description: How long history is kept
-    period: P5Y                        # ISO 8601 duration
-    unlimited: false
-  freshness:
-    description: How current the data is
-    threshold: 24h
-    timestampField: cheese_inventory.last_updated   # model.field
-  frequency:
-    description: How the data is refreshed
-    type: batch                        # batch | streaming | manual
-    interval: daily
-    cron: 0 2 * * *
-  support:
-    description: When help is available
-    time: 9am to 5pm EST on business days
-    responseTime: 4h
+slaProperties:                       # flat list of property/value pairs
+- property: generalAvailability
+  value: The data is available 99.9% of the time during business hours
+- property: retention
+  value: P5Y
+- property: freshness                # enforced by datacontract test
+  value: 24
+  unit: h
+  element: cheese_inventory.last_updated   # schemaObject.property holding the timestamp
+- property: frequency
+  value: daily
+- property: support
+  value: 9am to 5pm EST on business days
 ```
 
-## Field Types
+## Useful Property Attributes
 
-Logical types accepted by the spec: `string`, `text`, `varchar`, `number`, `decimal`, `numeric`, `int`, `integer`, `long`, `bigint`, `float`, `double`, `boolean`, `timestamp`, `timestamp_tz`, `timestamp_ntz`, `date`, `time`, `array`, `object`, `record`, `struct`, `map`, `bytes`, `null`.
+Beyond `logicalType`/`physicalType`/`description`/`required`/`unique`/`primaryKey`/`examples`:
 
-Pick the logical type that matches the platform's semantics (e.g. `varchar` for Snowflake strings, `string` for BigQuery); export formats map them to platform-native types.
-
-## Useful Field Attributes
-
-Beyond `type`/`description`/`required`/`unique`/`primary`/`example`:
-
-- `enum: [a, b, c]` — allowed values (also enforceable via quality checks)
-- `minLength` / `maxLength`, `pattern` — string constraints
-- `minimum` / `maximum` — numeric range
-- `pii: true`, `classification: restricted` — governance metadata
-- `references: <model>.<field>` — foreign key relationship
+- `logicalTypeOptions` — constraints by logical type: `minimum`/`maximum`/`exclusiveMinimum`/`exclusiveMaximum`/`multipleOf` (numbers), `minLength`/`maxLength`/`pattern`/`format` (strings). `datacontract test` enforces `minimum`/`maximum`.
+- `classification: restricted` — data sensitivity level (governance)
+- `criticalDataElement: true` — flags CDEs for governance
+- `partitioned: true`, `partitionKeyPosition` — partitioning metadata
+- `relationships: [{type: foreignKey, to: <object>.<property>}]` — foreign keys
+- `properties` / `items` — nested structure for `object` and `array` logical types
+- `quality` — property-level quality checks (see `quality-checks.md`)
